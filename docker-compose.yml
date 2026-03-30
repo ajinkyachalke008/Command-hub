@@ -160,59 +160,55 @@ services:
     networks:
       - intelops-services
 
-  # ── INTELLIGENCE SERVICES (cloned repos) ──────────────────
+  # ── INTELLIGENCE SERVICES (cloned submodules) ─────────────
+  # Each uses Dockerfile.intelops — lightweight adapters that do NOT
+  # compile SDR hardware libs. Full integration uses original repo code.
+
   intelops-signal:
     build:
       context: ./services/signal
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.intelops       # ground-station (sgoudelis)
     container_name: intelops-signal
     environment:
-      CELESTRAK_API_KEY: ${CELESTRAK_API_KEY}
-      SATNOGS_API_KEY: ${SATNOGS_API_KEY}
+      CELESTRAK_API_KEY: ${CELESTRAK_API_KEY:-}
+      SATNOGS_API_KEY: ${SATNOGS_API_KEY:-}
       REDIS_URL: redis://:${REDIS_PASSWORD:-intelops_dev}@redis:6379/1
     volumes:
       - ./services/signal/adapter:/app/adapter
       - iq_recordings:/app/recordings
     ports:
-      - "8001:8000"
+      - "8001:7000"   # ground-station serves on 7000
     depends_on:
       redis:
         condition: service_healthy
     networks:
       - intelops-services
       - intelops-data
+      - intelops-external
 
   intelops-infra:
     build:
       context: ./services/infrastructure
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.intelops       # sightline (ni5arga)
     container_name: intelops-infra
     environment:
       NEXT_PUBLIC_OVERPASS_URL: https://overpass-api.de/api
       NEXT_PUBLIC_NOMINATIM_URL: https://nominatim.openstreetmap.org
-      ELASTICSEARCH_URL: http://elasticsearch:9200
     ports:
-      - "8002:3000"
-    depends_on:
-      elasticsearch:
-        condition: service_healthy
+      - "8002:3000"   # sightline Next.js on 3000
     networks:
       - intelops-services
-      - intelops-data
       - intelops-external
 
   intelops-events:
     build:
       context: ./services/events
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.intelops       # worldmonitor (koala73)
     container_name: intelops-events
     environment:
-      GROQ_API_KEY: ${WORLDMONITOR_GROQ_API_KEY}
-      OLLAMA_BASE_URL: http://ollama:11434
+      VITE_GROQ_API_KEY: ${WORLDMONITOR_GROQ_API_KEY:-}
     ports:
-      - "8003:8080"
-    depends_on:
-      - ollama
+      - "8003:80"     # worldmonitor nginx static on 80
     networks:
       - intelops-services
       - intelops-external
@@ -220,18 +216,18 @@ services:
   intelops-human:
     build:
       context: ./services/human
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.intelops       # MiroFish (666ghj)
     container_name: intelops-human
     environment:
-      LLM_API_KEY: ${MIROFISH_LLM_API_KEY}
-      LLM_BASE_URL: ${MIROFISH_LLM_BASE_URL}
-      ZEP_API_KEY: ${ZEP_CLOUD_API_KEY}
+      LLM_API_KEY: ${MIROFISH_LLM_API_KEY:-}
+      LLM_BASE_URL: ${MIROFISH_LLM_BASE_URL:-https://api.nvidia.com/v1}
+      ZEP_API_KEY: ${ZEP_CLOUD_API_KEY:-}
       NEO4J_URL: bolt://neo4j:7687
       NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:-intelops_dev}
       POSTGRES_URL: postgresql://intelops:${POSTGRES_PASSWORD:-intelops_dev}@postgresql:5432/intelops
     ports:
-      - "8004:5001"
-      - "8006:3000"
+      - "8004:5001"   # MiroFish Flask API on 5001
+      - "8006:3000"   # MiroFish Vue frontend on 3000
     depends_on:
       neo4j:
         condition: service_healthy
