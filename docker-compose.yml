@@ -1,0 +1,381 @@
+version: '3.9'
+
+services:
+  # ── DATA TIER ──────────────────────────────────────────────
+  postgresql:
+    image: pgvector/pgvector:pg16
+    container_name: intelops-postgresql
+    environment:
+      POSTGRES_DB: intelops
+      POSTGRES_USER: intelops
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-intelops_dev}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U intelops -d intelops"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - intelops-data
+
+  redis:
+    image: redis:7-alpine
+    container_name: intelops-redis
+    command: redis-server --requirepass ${REDIS_PASSWORD:-intelops_dev} --maxmemory 2gb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-intelops_dev}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - intelops-data
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:24
+    container_name: intelops-clickhouse
+    environment:
+      CLICKHOUSE_DB: intelops
+      CLICKHOUSE_USER: intelops
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-intelops_dev}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+      - ./infra/clickhouse/init.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "8123:8123"
+      - "9000:9000"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8123/ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - intelops-data
+
+  neo4j:
+    image: neo4j:5
+    container_name: intelops-neo4j
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:-intelops_dev}
+      NEO4J_PLUGINS: '["apoc", "graph-data-science"]'
+    volumes:
+      - neo4j_data:/data
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:7474"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - intelops-data
+
+  elasticsearch:
+    image: elasticsearch:8.13.0
+    container_name: intelops-elasticsearch
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - "ES_JAVA_OPTS=-Xms1g -Xmx1g"
+    volumes:
+      - elasticsearch_data:/usr/share/elasticsearch/data
+    ports:
+      - "9200:9200"
+      - "9300:9300"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s http://localhost:9200 >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - intelops-data
+
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.6.0
+    container_name: intelops-zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    volumes:
+      - zookeeper_data:/var/lib/zookeeper/data
+      - zookeeper_log:/var/lib/zookeeper/log
+    healthcheck:
+      test: ["CMD-SHELL", "echo ruok | nc localhost 2181 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - intelops-data
+
+  kafka:
+    image: confluentinc/cp-kafka:7.6.0
+    container_name: intelops-kafka
+    depends_on:
+      zookeeper:
+        condition: service_healthy
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_LOG_RETENTION_HOURS: 168
+    ports:
+      - "9092:9092"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z localhost 9092 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - intelops-services
+      - intelops-data
+
+  # ── AI TIER ────────────────────────────────────────────────
+  ollama:
+    image: ollama/ollama:latest
+    container_name: intelops-ollama
+    volumes:
+      - ollama_data:/root/.ollama
+    ports:
+      - "11434:11434"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:11434/api/tags"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+    networks:
+      - intelops-services
+
+  # ── INTELLIGENCE SERVICES (cloned repos) ──────────────────
+  intelops-signal:
+    build:
+      context: ./services/signal
+      dockerfile: Dockerfile
+    container_name: intelops-signal
+    environment:
+      CELESTRAK_API_KEY: ${CELESTRAK_API_KEY}
+      SATNOGS_API_KEY: ${SATNOGS_API_KEY}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-intelops_dev}@redis:6379/1
+    volumes:
+      - ./services/signal/adapter:/app/adapter
+      - iq_recordings:/app/recordings
+    ports:
+      - "8001:8000"
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - intelops-services
+      - intelops-data
+
+  intelops-infra:
+    build:
+      context: ./services/infrastructure
+      dockerfile: Dockerfile
+    container_name: intelops-infra
+    environment:
+      NEXT_PUBLIC_OVERPASS_URL: https://overpass-api.de/api
+      NEXT_PUBLIC_NOMINATIM_URL: https://nominatim.openstreetmap.org
+      ELASTICSEARCH_URL: http://elasticsearch:9200
+    ports:
+      - "8002:3000"
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    networks:
+      - intelops-services
+      - intelops-data
+      - intelops-external
+
+  intelops-events:
+    build:
+      context: ./services/events
+      dockerfile: Dockerfile
+    container_name: intelops-events
+    environment:
+      GROQ_API_KEY: ${WORLDMONITOR_GROQ_API_KEY}
+      OLLAMA_BASE_URL: http://ollama:11434
+    ports:
+      - "8003:8080"
+    depends_on:
+      - ollama
+    networks:
+      - intelops-services
+      - intelops-external
+
+  intelops-human:
+    build:
+      context: ./services/human
+      dockerfile: Dockerfile
+    container_name: intelops-human
+    environment:
+      LLM_API_KEY: ${MIROFISH_LLM_API_KEY}
+      LLM_BASE_URL: ${MIROFISH_LLM_BASE_URL}
+      ZEP_API_KEY: ${ZEP_CLOUD_API_KEY}
+      NEO4J_URL: bolt://neo4j:7687
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:-intelops_dev}
+      POSTGRES_URL: postgresql://intelops:${POSTGRES_PASSWORD:-intelops_dev}@postgresql:5432/intelops
+    ports:
+      - "8004:5001"
+      - "8006:3000"
+    depends_on:
+      neo4j:
+        condition: service_healthy
+      postgresql:
+        condition: service_healthy
+    networks:
+      - intelops-services
+      - intelops-data
+
+  # ── GATEWAY & CORRELATION ──────────────────────────────────
+  intelops-gateway:
+    build: ./gateway
+    container_name: intelops-gateway
+    environment:
+      SIGNAL_SERVICE_URL: http://intelops-signal:8001
+      INFRA_SERVICE_URL: http://intelops-infra:8002
+      EVENTS_SERVICE_URL: http://intelops-events:8080
+      HUMAN_SERVICE_URL: http://intelops-human:5001
+      POSTGRES_URL: postgresql://intelops:${POSTGRES_PASSWORD:-intelops_dev}@postgresql:5432/intelops
+      REDIS_URL: redis://:${REDIS_PASSWORD:-intelops_dev}@redis:6379/0
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      JWT_SECRET: ${JWT_SECRET:-intelops_dev_jwt_secret_change_me}
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgresql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks:
+      - intelops-external
+      - intelops-services
+      - intelops-data
+
+  intelops-correlation:
+    build: ./services/correlation
+    container_name: intelops-correlation
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      POSTGRES_URL: postgresql://intelops:${POSTGRES_PASSWORD:-intelops_dev}@postgresql:5432/intelops
+      REDIS_URL: redis://:${REDIS_PASSWORD:-intelops_dev}@redis:6379/0
+      PYTORCH_MODEL_PATH: /models/fusion_model.pt
+      PYTORCH_DEVICE: ${PYTORCH_DEVICE:-cpu}
+    volumes:
+      - ./models/checkpoints:/models
+    depends_on:
+      kafka:
+        condition: service_healthy
+      postgresql:
+        condition: service_healthy
+    networks:
+      - intelops-services
+      - intelops-data
+
+  # ── UNIFIED DASHBOARD ─────────────────────────────────────
+  intelops-dashboard:
+    build: ./frontend
+    container_name: intelops-dashboard
+    environment:
+      NEXT_PUBLIC_GATEWAY_URL: http://localhost:8000
+      NEXT_PUBLIC_WS_URL: ws://localhost:8000
+    ports:
+      - "3000:3000"
+    depends_on:
+      - intelops-gateway
+    networks:
+      - intelops-external
+
+  # ── OPENENV LAYER ─────────────────────────────────────────
+  intelops-openenv:
+    build: ./openenv
+    container_name: intelops-openenv
+    environment:
+      GATEWAY_URL: http://intelops-gateway:8000
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      PYTORCH_DEVICE: ${PYTORCH_DEVICE:-cpu}
+    depends_on:
+      - intelops-gateway
+    networks:
+      - intelops-services
+
+  # ── OBSERVABILITY ─────────────────────────────────────────
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: intelops-prometheus
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml
+      - ./monitoring/alert-rules.yml:/etc/prometheus/alert-rules.yml
+    ports:
+      - "9090:9090"
+    networks:
+      - intelops-services
+      - intelops-data
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: intelops-grafana
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-intelops_dev}
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning
+      - ./monitoring/grafana/dashboards:/etc/grafana/dashboards
+    ports:
+      - "3001:3000"
+    depends_on:
+      - prometheus
+    networks:
+      - intelops-external
+      - intelops-services
+
+  tensorboard:
+    image: python:3.11-slim
+    container_name: intelops-tensorboard
+    command: >
+      bash -c "pip install tensorboard && tensorboard --logdir /app/runs/tensorboard --bind_all"
+    volumes:
+      - .:/app
+    ports:
+      - "6006:6006"
+    networks:
+      - intelops-external
+
+networks:
+  intelops-external:
+    driver: bridge
+  intelops-services:
+    driver: bridge
+    internal: true
+  intelops-data:
+    driver: bridge
+    internal: true
+
+volumes:
+  postgres_data:
+  redis_data:
+  clickhouse_data:
+  neo4j_data:
+  elasticsearch_data:
+  zookeeper_data:
+  zookeeper_log:
+  kafka_data:
+  ollama_data:
+  iq_recordings:
+  grafana_data:

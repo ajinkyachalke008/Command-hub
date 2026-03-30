@@ -1,0 +1,12 @@
+[submodule "services/signal"]
+	path = services/signal
+	url = https://github.com/sgoudelis/ground-station
+[submodule "services/infrastructure"]
+	path = services/infrastructure
+	url = https://github.com/ni5arga/sightline
+[submodule "services/events"]
+	path = services/events
+	url = https://github.com/koala73/worldmonitor
+[submodule "services/human"]
+	path = services/human
+	url = https://github.com/666ghj/MiroFish

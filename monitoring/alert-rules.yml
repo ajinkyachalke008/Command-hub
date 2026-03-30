@@ -1,0 +1,58 @@
+# monitoring/alert-rules.yml
+groups:
+  - name: intelops-critical
+    rules:
+      - alert: GatewayDown
+        expr: up{job="intelops-gateway"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "IntelOps Gateway is DOWN"
+          runbook: "https://docs.intelops.io/runbooks/gateway-down"
+
+      - alert: HighThreatScoreDetected
+        expr: intelops_fused_threat_score > 80
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "CRITICAL: Fused threat score {{ $value }} exceeds threshold"
+
+      - alert: KafkaConsumerLag
+        expr: kafka_consumer_group_lag > 10000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Kafka consumer lag high: {{ $value }} messages behind"
+
+      - alert: CelestrakTLEStale
+        expr: (time() - intelops_last_tle_update_timestamp) > 86400
+        labels:
+          severity: warning
+        annotations:
+          summary: "TLE data not updated in 24+ hours — satellite tracking degraded"
+
+      - alert: SimulationQueueFull
+        expr: intelops_simulation_queue_depth > 20
+        labels:
+          severity: warning
+        annotations:
+          summary: "MiroFish simulation queue backed up: {{ $value }} pending"
+
+      - alert: DatabaseConnectionPoolExhausted
+        expr: pg_stat_activity_count > 90
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL connection pool near exhaustion"
+
+      - alert: RedisMemoryHigh
+        expr: redis_memory_used_bytes / redis_memory_max_bytes > 0.9
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis memory usage above 90%"

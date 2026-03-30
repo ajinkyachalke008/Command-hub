@@ -1,0 +1,79 @@
+# =====================================================
+# INTELOPS OpenEnv Environment Specification
+# Meta PyTorch OpenEnv Hackathon 2026
+# Version: 1.0.0
+# =====================================================
+
+name: intelops-geopolitical-env
+version: "1.0.0"
+description: >
+  A multi-domain geopolitical intelligence environment that exposes real-world
+  satellite tracking, infrastructure mapping, global event monitoring, and
+  social simulation as a unified OpenAI Gymnasium-compatible PyTorch environment.
+
+metadata:
+  author: IntelOps Team
+  hackathon: Meta PyTorch OpenEnv 2026
+  license: Apache-2.0
+  tags:
+    - geopolitical
+    - satellite
+    - osint
+    - social-simulation
+    - real-time
+    - pytorch
+
+environment:
+  type: real-world-feed
+  data_sources: live
+  update_frequency_seconds: 1
+  episode_type: continuous
+  max_steps_per_episode: null
+  parallel_environments: 4
+
+observation_space:
+  type: Dict
+  total_dims: 320
+  domains:
+    signal: { shape: [64], dtype: float32 }
+    infrastructure: { shape: [64], dtype: float32 }
+    events: { shape: [128], dtype: float32 }
+    human: { shape: [64], dtype: float32 }
+
+action_space:
+  type: Dict
+  actions:
+    focus_region: { shape: [4], description: "Bounding box [lat_min, lon_min, lat_max, lon_max]" }
+    trigger_simulation: { type: Discrete, n: 2 }
+    domain_attention: { shape: [4], description: "Weights summing to 1.0" }
+    issue_alert: { type: Dict, fields: [alert_level, alert_domain, confidence_threshold] }
+
+reward:
+  type: composite
+  components:
+    correlation_accuracy: { weight: 0.30 }
+    alert_precision: { weight: 0.25 }
+    coverage_completeness: { weight: 0.20 }
+    latency_penalty: { weight: -0.15 }
+    resource_efficiency: { weight: 0.10 }
+
+models:
+  fusion_model:
+    class: "models.IntelOpsFusionModel"
+    checkpoint: "checkpoints/fusion_v1.pt"
+    device: "${PYTORCH_DEVICE:-cpu}"
+  signal_classifier:
+    class: "models.SignalClassifier"
+    checkpoint: "checkpoints/signal_clf_v1.pt"
+  infrastructure_risk:
+    class: "models.InfraRiskGNN"
+    checkpoint: "checkpoints/infra_risk_v1.pt"
+  event_correlator:
+    class: "models.EventLSTMCorrelator"
+    checkpoint: "checkpoints/event_lstm_v1.pt"
+  sentiment_predictor:
+    class: "models.SwarmSentimentTransformer"
+    checkpoint: "checkpoints/sentiment_v1.pt"
+  policy_network:
+    class: "models.IntelOpsPolicyNet"
+    checkpoint: null

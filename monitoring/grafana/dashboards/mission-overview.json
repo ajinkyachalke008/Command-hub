@@ -1,0 +1,84 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 0,
+  "links": [],
+  "panels": [
+    {
+      "title": "Global Threat Score",
+      "type": "gauge",
+      "gridPos": { "h": 8, "w": 6, "x": 0, "y": 0 },
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "max": 100,
+          "thresholds": {
+            "steps": [
+              { "value": 0, "color": "green" },
+              { "value": 40, "color": "yellow" },
+              { "value": 70, "color": "red" }
+            ]
+          }
+        }
+      },
+      "targets": [
+        {
+          "expr": "intelops_fused_threat_score",
+          "legendFormat": "Threat Score"
+        }
+      ]
+    },
+    {
+      "title": "Active Correlations",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 3, "x": 6, "y": 0 },
+      "targets": [
+        { "expr": "intelops_active_correlations_count" }
+      ]
+    },
+    {
+      "title": "Satellites Tracked",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 3, "x": 9, "y": 0 },
+      "targets": [
+        { "expr": "intelops_satellites_tracked" }
+      ]
+    },
+    {
+      "title": "Infrastructure Assets",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 3, "x": 12, "y": 0 },
+      "targets": [
+        { "expr": "intelops_infrastructure_assets_count" }
+      ]
+    },
+    {
+      "title": "Active Simulations",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 3, "x": 15, "y": 0 },
+      "targets": [
+        { "expr": "intelops_active_simulations" }
+      ]
+    },
+    {
+      "title": "News Articles Ingested (24h)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 6, "y": 4 },
+      "targets": [
+        {
+          "expr": "rate(intelops_news_articles_ingested_total[5m]) * 300",
+          "legendFormat": "Articles/5min"
+        }
+      ]
+    }
+  ],
+  "schemaVersion": 39,
+  "tags": ["intelops", "mission-overview"],
+  "templating": { "list": [] },
+  "time": { "from": "now-6h", "to": "now" },
+  "title": "IntelOps Mission Overview",
+  "uid": "intelops-mission-overview"
+}
