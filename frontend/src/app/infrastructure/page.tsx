@@ -94,7 +94,7 @@ export default function InfraPage() {
             </span>
           )}
           <span className="px-3 py-1.5 border border-[#27272a] bg-[#0a0a0a] text-zinc-400 text-[11px]">
-            LAST SCAN: {new Date().toLocaleTimeString()}
+            LAST SCAN: <span suppressHydrationWarning>{new Date().toLocaleTimeString()}</span>
           </span>
         </div>
       </div>

@@ -117,7 +117,7 @@ export default function SignalPage() {
             RECEIVER ONLINE
           </span>
           <span className="px-3 py-1.5 border border-[#27272a] bg-[#0a0a0a] text-zinc-400 text-[11px]">
-            {new Date().toLocaleTimeString()} UTC
+            <span suppressHydrationWarning>{new Date().toLocaleTimeString()}</span> UTC
           </span>
         </div>
       </div>

@@ -16,8 +16,14 @@ export default function useIntelLiveStream() {
 
   useEffect(() => {
     let reconnectTimeout: NodeJS.Timeout;
+    const MAX_RETRIES = 10; // Stop after 10 attempts (~4 min of backoff)
 
     const connect = () => {
+      if (reconnectAttempt.current >= MAX_RETRIES) {
+        console.info('[IntelOps] Gateway offline — WebSocket reconnection paused. Run docker compose up to activate live streams.');
+        return;
+      }
+
       ws.current = new WebSocket(WS_URL);
 
       ws.current.onopen = () => {
@@ -27,7 +33,7 @@ export default function useIntelLiveStream() {
 
       ws.current.onclose = () => {
         setIsConnected(false);
-        // Exponential backoff
+        // Exponential backoff: 1s, 2s, 4s, 8s ... up to 30s
         const timeout = Math.min(1000 * Math.pow(2, reconnectAttempt.current), 30000);
         reconnectTimeout = setTimeout(() => {
           reconnectAttempt.current += 1;
